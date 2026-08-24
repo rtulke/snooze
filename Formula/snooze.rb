@@ -1,8 +1,8 @@
 class Snooze < Formula
   desc "Temporarily mute Zabbix hosts and hostgroups"
   homepage "https://github.com/rtulke/snooze"
-  url "https://github.com/rtulke/snooze/archive/refs/tags/v2.9.tar.gz"
-  sha256 "e53bdf53751cc5306e2cc266f35cec27ff3917f5d716ddaae3c9659bc7627294"
+  url "https://github.com/rtulke/snooze/archive/refs/tags/v2.10.tar.gz"
+  sha256 "e0052e51e314da873dcf892965e37bbd3619e5b2653fa10b54e24ad4743c5cd5"
   license "GPL-3.0-or-later"
   head "https://github.com/rtulke/snooze.git", branch: "main"
 
