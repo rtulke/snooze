@@ -1,3 +1,23 @@
+snooze (2.10-1) unstable; urgency=medium
+
+  * Stop a leftover SNOOZE_INSECURE environment variable from silently
+    overriding an explicit ssl_verify set in the config file or via
+    SNOOZE_SSL_VERIFY. The legacy fallback only checked whether the new
+    variable was set, not whether ssl_verify had already been decided
+    explicitly - a stale SNOOZE_INSECURE from an old wrapper script could
+    turn TLS verification off without anyone asking for that.
+  * Make -F/--file and --reason refuse to swallow the next flag as their
+    own value. "snooze --file --json host1" silently tried to read targets
+    from a file named "--json" instead of erroring and enabling JSON mode;
+    the same happened to --reason eating a following -Y/--yes.
+  * Show the "would:"/"würde:" dry-run prefix on "snooze cleanup --dry-run"
+    text output. Nothing was actually deleted, but the printed lines looked
+    identical to a real cleanup, with no indication it was a dry run.
+  * Route the Zabbix HTTP error message through the bilingual message
+    layer instead of a hardcoded English string.
+
+ -- Robert Tulke <rt@ttyS0.sh>  Mon, 24 Aug 2026 16:00:00 +0200
+
 snooze (2.9-1) unstable; urgency=medium
 
   * Make --help and --version work when the config file has a syntax error.
