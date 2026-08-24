@@ -86,6 +86,10 @@ MSG = {
         "de": "Ungültige Regex {pat!r}: {exc}",
         "en": "Invalid regex {pat!r}: {exc}",
     },
+    "zbx_http_error": {
+        "de": "Zabbix-HTTP-Fehler {code}: {reason}",
+        "en": "Zabbix HTTP error {code}: {reason}",
+    },
     "zbx_unreachable": {
         "de": "Zabbix nicht erreichbar: {exc}",
         "en": "Zabbix unreachable: {exc}",
@@ -423,6 +427,11 @@ def load_config(strict: bool = True) -> dict:
     global CONFIG_FILE
     cfg = dict(DEFAULTS)
     legacy_insecure = None
+    # Whether ssl_verify was ever set explicitly (file or env), as opposed to
+    # just carrying its DEFAULTS value - the legacy 'insecure'/SNOOZE_INSECURE
+    # fallback below must never clobber an explicit ssl_verify, from either
+    # source, no matter which one set it later.
+    ssl_verify_explicit = False
     for path in CONFIG_PATHS:
         if not os.path.isfile(path):
             continue
@@ -440,11 +449,12 @@ def load_config(strict: bool = True) -> dict:
             for key in DEFAULTS:
                 if parser.has_option("snooze", key):
                     cfg[key] = parser.get("snooze", key)
+            if parser.has_option("snooze", "ssl_verify"):
+                ssl_verify_explicit = True
             # 'insecure' was the 2.5 name for the inverse of 'ssl_verify'.
             # Accepted so an existing config keeps working; an explicit
-            # ssl_verify always wins.
-            if (parser.has_option("snooze", "insecure")
-                    and not parser.has_option("snooze", "ssl_verify")):
+            # ssl_verify (file or env) always wins.
+            elif parser.has_option("snooze", "insecure"):
                 legacy_insecure = parser.get("snooze", "insecure")
         CONFIG_FILE = path
         break
@@ -452,10 +462,12 @@ def load_config(strict: bool = True) -> dict:
         for name in names:
             if os.environ.get(name):
                 cfg[key] = os.environ[name]
+                if key == "ssl_verify":
+                    ssl_verify_explicit = True
                 break
-    if os.environ.get("SNOOZE_INSECURE") and not os.environ.get("SNOOZE_SSL_VERIFY"):
+    if os.environ.get("SNOOZE_INSECURE") and not ssl_verify_explicit:
         legacy_insecure = os.environ["SNOOZE_INSECURE"]
-    if legacy_insecure is not None:
+    if legacy_insecure is not None and not ssl_verify_explicit:
         cfg["ssl_verify"] = "false" if parse_bool(legacy_insecure, "insecure") else "true"
         print(f"snooze: {tr('cfg_legacy_insecure', value=cfg['ssl_verify'])}",
               file=sys.stderr)
@@ -766,7 +778,7 @@ def zabbix(method: str, params):
             break
         except urllib.error.HTTPError as e:
             # HTTP errors (4xx/5xx) are usually not transient -> don't retry.
-            raise ZabbixError(f"Zabbix HTTP {e.code}: {e.reason}")
+            raise ZabbixError(tr("zbx_http_error", code=e.code, reason=e.reason))
         except urllib.error.URLError as e:
             # A TLS problem is a configuration fault, not a blip: retrying just
             # delays the same error, so report it right away and say what to do.
@@ -1167,9 +1179,13 @@ def run_cleanup() -> int:
                  maintenanceid=m["maintenanceid"], maintenance=m["name"],
                  until=int(m["active_till"]), until_iso=_iso(m["active_till"]))
             continue
-        print(f"{tr('removed')}  {target_from(m['name'])}")
+        label = tr("dry_prefix") + tr("removed") if DRY_RUN else tr("removed")
+        print(f"{label}  {target_from(m['name'])}")
     if not JSON_MODE:
-        print(tr("cleanup_summary", count=len(expired)))
+        summary = tr("cleanup_summary", count=len(expired))
+        if DRY_RUN:
+            summary = tr("dry_prefix") + summary
+        print(summary)
     return 0
 
 
@@ -1442,6 +1458,17 @@ def die(msg: str, code: int = 1, error: str = None):
     sys.exit(code)
 
 
+# Recognized flag spellings - checked before -F/--file and --reason consume
+# "the next token" as their value, so e.g. 'snooze --file --json host1' dies
+# with a clear "needs a filename" error instead of silently treating '--json'
+# as a filename and leaving JSON_MODE off.
+FLAG_TOKENS = ("-Y", "--yes", "--json", "-n", "--dry-run", "-F", "--file", "--reason", "--")
+
+
+def _is_flag_token(tok: str) -> bool:
+    return tok in FLAG_TOKENS or tok.startswith(("--file=", "--reason="))
+
+
 def extract_flags(args: list) -> tuple:
     """Extracts options (-F/--file, -Y/--yes, --reason, --json, -n/--dry-run).
 
@@ -1462,14 +1489,14 @@ def extract_flags(args: list) -> tuple:
         elif a in ("-n", "--dry-run"):
             DRY_RUN = True
         elif a in ("-F", "--file"):
-            if i + 1 >= len(args):
+            if i + 1 >= len(args) or _is_flag_token(args[i + 1]):
                 die(tr("flag_need_filename", flag=a), code=2)
             opts["file"] = args[i + 1]
             i += 1
         elif a.startswith("--file="):
             opts["file"] = a.split("=", 1)[1]
         elif a == "--reason":
-            if i + 1 >= len(args):
+            if i + 1 >= len(args) or _is_flag_token(args[i + 1]):
                 die(tr("flag_need_text"), code=2)
             opts["reason"] = args[i + 1]
             i += 1
