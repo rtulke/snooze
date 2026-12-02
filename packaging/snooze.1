@@ -142,11 +142,10 @@ Show version and author (also
 .BI "\-F, \-\-file " FILE
 Read targets from
 .I FILE
-(one token per line,
-.B #
+.RB ( #
 starts a comment;
 .B \-
-reads from stdin).
+reads from stdin; quote names that contain spaces).
 .TP
 .B "\-Y, \-\-yes"
 Skip the confirmation prompt that would otherwise appear above
@@ -252,6 +251,12 @@ Names without a dot get the configured domain appended (e.g.
 .I prd\-mail\-5
 becomes
 .IR prd\-mail\-5.domain.tld ).
+.TP
+.B Hosts with spaces
+Quote them, e.g.
+.IR "\(aqiLO srv\-db\-02\(aq" .
+They are taken literally, without the domain appended, and must match the
+Zabbix host name exactly.
 .TP
 .B Glob
 May contain

@@ -3,6 +3,7 @@
 # Static completion (subcommands, list args, durations) is instant.
 # Host/group names are pulled from Zabbix via `snooze list …` and cached
 # under $XDG_CACHE_HOME/snooze for a short TTL so that <Tab> stays responsive.
+# Host names containing spaces are inserted single-quoted.
 # Group names containing spaces/slashes only complete up to the first word —
 # quote them as the help text describes (e.g. snooze 1d "@Servers/Linux").
 
@@ -19,8 +20,9 @@ _snooze_cached() {
     [[ -f "$f" ]] && age=$(( now - $(stat -c %Y "$f" 2>/dev/null || echo 0) ))
     if [[ ! -f "$f" || $age -ge $_snooze_cache_ttl ]]; then
         if [[ "$kind" == hosts ]]; then
-            # `list hosts` prints "host  (visible name)" — keep the first column.
-            snooze list hosts 2>/dev/null | awk 'NF{print $1}' > "$f" 2>/dev/null
+            # `list hosts` prints "host  (visible name)" — keep the host part,
+            # which may itself contain spaces (e.g. "iLO srv-db-02").
+            snooze list hosts 2>/dev/null | sed -e 's/  (.*$//' -e '/^$/d' > "$f" 2>/dev/null
         else
             # `list groups` prints one full group name per line.
             snooze list groups 2>/dev/null > "$f" 2>/dev/null
@@ -93,8 +95,16 @@ _snooze() {
     fi
 
     # Right after an explicit "mute"/"extend" the next word may be the duration.
-    local extra=""
-    [[ ( "$cmd" == "mute" || "$cmd" == "extend" ) && $cword -eq 2 ]] && extra="$durations"
-    COMPREPLY=( $(compgen -W "$(_snooze_cached hosts) $extra" -- "$cur") )
+    [[ ( "$cmd" == "mute" || "$cmd" == "extend" ) && $cword -eq 2 ]] \
+        && COMPREPLY=( $(compgen -W "$durations" -- "$cur") )
+
+    # Host names may contain spaces: match per line and insert them quoted.
+    # An opening quote typed by the user is dropped for matching.
+    local needle="${cur#[\"\']}" host
+    while IFS= read -r host; do
+        [[ "$host" == "$needle"* ]] || continue
+        [[ "$host" == *" "* ]] && host="'$host'"
+        COMPREPLY+=( "$host" )
+    done < <(_snooze_cached hosts)
 }
 complete -F _snooze snooze

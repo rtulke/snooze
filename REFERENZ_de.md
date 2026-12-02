@@ -50,7 +50,7 @@ lang =       # Standard: automatisch anhand der System-Locale
 
 | Option              | Wirkung                                                                 |
 |---------------------|-------------------------------------------------------------------------|
-| `-F`, `--file DATEI`| Ziele aus DATEI lesen (ein Token je Zeile, `#` = Kommentar; `-` = stdin) |
+| `-F`, `--file DATEI`| Ziele aus DATEI lesen (`#` = Kommentar; `-` = stdin; Namen mit Leerzeichen quoten) |
 | `-Y`, `--yes`       | Sicherheitsabfrage bei vielen Zielen überspringen                       |
 | `--reason TEXT`     | Grund setzen (überschreibt Config; `{user}`/`{host}` erlaubt)           |
 | `--json`            | Ergebnis als ein JSON-Dokument statt als Text ([JSON-Ausgabe](#json-ausgabe)) |
@@ -245,6 +245,10 @@ raten.
 
 - **Hosts**: Namen ohne Punkt werden automatisch um `.domain.tld` ergänzt
   (z. B. `prd-mail-5` wird zu `prd-mail-5.domain.tld`). Namen mit Punkt bleiben unverändert.
+- **Hosts mit Leerzeichen** (z. B. `iLO srv-db-02`): in einfache oder doppelte
+  Anführungszeichen setzen. Sie werden wörtlich verwendet, also ohne Domain-Ergänzung,
+  und müssen exakt dem Zabbix-Hostnamen entsprechen (Gross-/Kleinschreibung beachten).
+  In `-F`-Dateien gilt dasselbe Quoting.
 - **Glob**: Hostnamen dürfen `*`, `?` und `[…]` enthalten und werden gegen die
   Zabbix-Hostliste aufgelöst, z. B. `prd-mail-*` oder `tst-foo-?`.
 - **Regex**: mit `~`-Präfix, z. B. `~^prd-mail-\d+$`. Matcht gegen den technischen Hostnamen.
@@ -272,6 +276,10 @@ snooze mute prd-mail-5
 
 # Mehrere Hosts für 2 Tage muten
 snooze 2d prd-mail-5 prd-mail-mx-1
+
+# Hosts mit Leerzeichen im Namen (quoten, auch per Glob)
+snooze 2h 'iLO srv-db-02' "iLO srv-db-01"
+snooze 2h 'iLO srv-db-*'
 
 # Alle prd-mail-Hosts per Glob für 2h muten
 snooze 2h 'prd-mail-*'

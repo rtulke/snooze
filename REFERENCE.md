@@ -50,7 +50,7 @@ lang =       # default: automatic based on the system locale
 
 | Option              | Effect                                                                    |
 |---------------------|-----------------------------------------------------------------------------|
-| `-F`, `--file FILE` | Read targets from FILE (one token per line, `#` = comment; `-` = stdin)     |
+| `-F`, `--file FILE` | Read targets from FILE (`#` = comment; `-` = stdin; quote names with spaces) |
 | `-Y`, `--yes`       | Skip the confirmation prompt for many targets                                |
 | `--reason TEXT`     | Set the reason (overrides config; `{user}`/`{host}` allowed)                 |
 | `--json`            | Print one JSON document instead of text (see [JSON output](#json-output))   |
@@ -243,6 +243,9 @@ usable remains, `snooze` says so instead of guessing.
 
 - **Hosts**: names without a dot automatically get `.domain.tld` appended
   (e.g. `prd-mail-5` becomes `prd-mail-5.domain.tld`). Names with a dot are left unchanged.
+- **Hosts with spaces** (e.g. `iLO srv-db-02`): put them in single or double quotes.
+  They are taken literally, without the domain appended, and have to match the
+  Zabbix host name exactly (case-sensitive). The same quoting works in `-F` files.
 - **Glob**: hostnames may contain `*`, `?` and `[…]` and are resolved against the
   Zabbix host list, e.g. `prd-mail-*` or `tst-foo-?`.
 - **Regex**: with a `~` prefix, e.g. `~^prd-mail-\d+$`. Matches against the technical hostname.
@@ -270,6 +273,10 @@ snooze mute prd-mail-5
 
 # Mute multiple hosts for 2 days
 snooze 2d prd-mail-5 prd-mail-mx-1
+
+# Hosts with spaces in the name (quote them; globs work too)
+snooze 2h 'iLO srv-db-02' "iLO srv-db-01"
+snooze 2h 'iLO srv-db-*'
 
 # Mute all prd-mail hosts via glob for 2h
 snooze 2h 'prd-mail-*'

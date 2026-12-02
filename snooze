@@ -8,6 +8,7 @@ import getpass
 import json
 import os
 import re
+import shlex
 import socket
 import ssl
 import sys
@@ -19,7 +20,7 @@ from datetime import datetime
 VERSION = "2.10"
 AUTHOR = "Robert Tulke, rt@ttyS0.sh"
 
-## Language
+#### Language
 #
 # Two languages: German (de) and English (en, default). German only for a
 # German system locale (de, de_DE, de_CH, de_AT, de_LI, de_LU, …) — checked
@@ -175,6 +176,10 @@ MSG = {
         "de": "Datei {path!r} nicht lesbar: {exc}",
         "en": "File {path!r} not readable: {exc}",
     },
+    "file_unclosed_quote": {
+        "de": "{path}:{line}: Anführungszeichen nicht geschlossen.",
+        "en": "{path}:{line}: unclosed quote.",
+    },
     "confirm_need_yes": {
         "de": "{count} Ziele (> {threshold}) — zum Bestätigen -Y/--yes angeben.",
         "en": "{count} targets (> {threshold}) — pass -Y/--yes to confirm.",
@@ -308,7 +313,7 @@ def tr(key: str, /, **kwargs) -> str:
     return MSG[key][LANG].format(**kwargs)
 
 
-## Machine-readable output (--json)
+#### Machine-readable output (--json)
 #
 # With --json nothing human-readable goes to stdout: every command collects
 # its rows in _ROWS and one JSON document is written at the end. The keys are
@@ -369,7 +374,7 @@ def _emit_err(target: str, msg: str, /, error: str = "error", **fields):
     print(f"{tr('lbl_err'):<8}{target}  {msg}")
 
 
-## Configuration
+#### Configuration
 #
 # Settings come from an INI file ([snooze] section). The first readable file
 # from CONFIG_PATHS wins. Individual values can additionally be overridden
@@ -539,7 +544,7 @@ def apply_lang_override(cfg: dict):
         HELP = HELP_DE if LANG == "de" else HELP_EN
 
 
-## Duration parsing
+#### Duration parsing
 #
 # Note: lowercase 'm'/'min' = minutes, uppercase 'M' = month (30 days).
 DURATION_RE = re.compile(r"^(\d+)(min|m|h|d|w|M)$")
@@ -573,7 +578,7 @@ def parse_duration(s: str) -> int:
     return secs
 
 
-## Scheduled start (snooze plan)
+#### Scheduled start (snooze plan)
 #
 # Two formats: 'HH:MM' (today's date; if that time has already passed today,
 # that's an error instead of silently rolling over to tomorrow) or
@@ -637,13 +642,19 @@ def _consume_when(tokens: list) -> tuple:
     die(tr("plan_bad_time", s=tokens[0]), code=2)
 
 
-## Hostnames
+#### Hostnames
 
 GLOB_CHARS = set("*?[")
 
 
 def fqdn(name: str) -> str:
-    return name if "." in name else f"{name}.{CONFIG['domain']}"
+    """Appends the domain to short names.
+
+    A name with a space in it (e.g. 'iLO srv-db-02') is not a DNS name but a
+    Zabbix host name taken literally, so it is left alone."""
+    if "." in name or " " in name:
+        return name
+    return f"{name}.{CONFIG['domain']}"
 
 
 # Names that identify the machine to itself rather than to the network, and so
@@ -729,7 +740,7 @@ def expand_host_patterns(tokens: list) -> tuple:
     return ordered, missing
 
 
-## Zabbix API
+#### Zabbix API
 
 class ZabbixError(Exception):
     """API or transport error; handled by callers per-target or globally."""
@@ -871,7 +882,7 @@ def list_hostgroups() -> int:
     return 0
 
 
-## Actions
+#### Actions
 #
 # Every window snooze manages is named "<prefix><target>", with hostgroups
 # additionally carrying an "@". That convention is what makes a window
@@ -1189,7 +1200,7 @@ def run_cleanup() -> int:
     return 0
 
 
-## Suppressed problems (list suppressed)
+#### Suppressed problems (list suppressed)
 #
 # Zabbix marks problems on hosts in maintenance as "suppressed" rather than
 # hiding them outright; problem.get(suppressed=True) still returns them, and
@@ -1324,10 +1335,12 @@ def run_suppressed(hosts, groups=None) -> int:
     return 1 if failed else 0
 
 
-## Target collection (arguments, -F file, stdin)
+#### Target collection (arguments, -F file, stdin)
 
 def read_targets_file(path: str) -> list:
-    """Reads targets (one token per line, # = comment) from a file or stdin (-)."""
+    """Reads targets from a file or stdin (-); # starts a comment.
+
+    Names with spaces are quoted as in the shell: 'iLO srv-db-02'."""
     if path == "-":
         text = sys.stdin.read()
     else:
@@ -1337,10 +1350,14 @@ def read_targets_file(path: str) -> list:
         except OSError as exc:
             die(tr("file_unreadable", path=path, exc=exc))
     out = []
-    for line in text.splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line:
-            out.extend(line.split())
+    for lineno, line in enumerate(text.splitlines(), 1):
+        lexer = shlex.shlex(line, posix=True)
+        lexer.whitespace_split = True
+        lexer.escape = ""  # keep backslashes literal (regex like ~^prd-mail-\d+)
+        try:
+            out.extend(lexer)
+        except ValueError:
+            die(tr("file_unclosed_quote", path=path, line=lineno), code=2)
     return out
 
 
@@ -1355,7 +1372,7 @@ def confirm(count: int, yes: bool) -> bool:
     return answer in ("j", "ja", "y", "yes")
 
 
-## CLI
+#### CLI
 
 HELP_DE = """snooze {version} — Zabbix-Hosts und -Hostgruppen temporär stummschalten
 
@@ -1376,7 +1393,7 @@ Verwendung:
   snooze version                  Version und Autor ausgeben (auch -V, --version)
 
 Optionen:
-  -F, --file DATEI                Ziele aus DATEI lesen (ein Token/Zeile, - = stdin)
+  -F, --file DATEI                Ziele aus DATEI lesen (- = stdin, Quoting wie Shell)
   -Y, --yes                       Sicherheitsabfrage bei vielen Zielen überspringen
       --reason TEXT               Grund (überschreibt Config; {{user}}/{{host}} erlaubt)
       --json                      Ergebnis als JSON statt als Text ausgeben
@@ -1394,6 +1411,8 @@ Dauer:
 
 Ziele:
   Hosts ohne Punkt werden mit .{domain} ergänzt.
+  Hostnamen mit Leerzeichen quoten, sie gelten dann wörtlich (ohne Domain):
+    snooze 2h 'iLO srv-db-02' "iLO srv-db-01"
   Glob erlaubt: 'vp-mail-*', 'vt-foo-?'. Regex mit ~-Präfix: '~^vp-mail-\\d+'.
   Hostgruppen mit @-Präfix angeben, wegen Slash/Leerzeichen am besten quoten:
     snooze 1d "@Discovered hosts"
@@ -1420,7 +1439,7 @@ Usage:
   snooze version                  Show version and author (also -V, --version)
 
 Options:
-  -F, --file FILE                 Read targets from FILE (one token/line, - = stdin)
+  -F, --file FILE                 Read targets from FILE (- = stdin, shell-style quoting)
   -Y, --yes                       Skip the confirmation prompt for many targets
       --reason TEXT               Set the reason (overrides config; {{user}}/{{host}} allowed)
       --json                      Print the result as JSON instead of text
@@ -1438,6 +1457,8 @@ Duration:
 
 Targets:
   Hosts without a dot get .{domain} appended.
+  Quote host names with spaces; they are then taken literally (no domain):
+    snooze 2h 'iLO srv-db-02' "iLO srv-db-01"
   Globs allowed: 'vp-mail-*', 'vt-foo-?'. Regex with a ~ prefix: '~^vp-mail-\\d+'.
   Prefix hostgroups with @; quote them because of slashes/spaces:
     snooze 1d "@Discovered hosts"
